@@ -1,0 +1,17 @@
+name: Tests
+on: push
+jobs:
+  actions:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Copia repositorio
+      uses: actions/checkout@v2
+    - name: Construye imagen
+      run: docker build --tag jabarriojim/xd .
+    - name: Ejecuta Makefile
+      run: docker run -v $PWD:/workdir jabarriojim/xd:latest make all
+    - name: Sube artefacto
+      uses: actions/upload-artifact@v4
+      with:
+        name: reportes
+        path: ./reports/*.pdf
