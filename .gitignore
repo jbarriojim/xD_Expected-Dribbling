@@ -1,0 +1,11 @@
+data/raw/
+__pycache__/
+*.pyc
+.venv/
+data/processed/*.log
+data/processed/*.parquet
+data/
+publicaciones/
+tests/
+results/
+figures/
