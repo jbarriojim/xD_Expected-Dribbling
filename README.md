@@ -30,15 +30,15 @@ Context Component (X): Match time, score differential
 
 Final calculation: xD = A × (1 - D) × X
 
-# xD v2 · Revisión con datos reales (noviembre 2026)
+# xD v2 · Revisión con más datos (noviembre 2026)
 
-Desde el TFM (junio 2025) el modelo se ha revisado contra **regates reales** de Hudl StatsBomb Open Data. En total son **138.745 regates**, y 14.608 tienen frame 360.
+Desde el TFM (junio 2025) el modelo se ha revisado con la misma fuente, Hudl StatsBomb Open Data, pero a mucha más escala: **138.745 regates**, de los que 14.608 tienen frame 360. La zona del campo y los pesos, que en el TFM se fijaban a mano, ahora se estiman con los datos.
 `xDCalculator.py` y `xDCalculator.R` **no se han tocado**: reproducen exactamente los resultados del TFM (v1).
 
 ## Hallazgos
 
 1. **Los frames 360 de los regates fallidos vienen girados 180°.** StatsBomb publica el freeze frame de los regates fallidos con el campo invertido respecto al evento. De 4.412 frames girados, solo 1 corresponde a un regate exitoso, mientras que el 90 % de los que vienen bien orientados sí lo son. El TFM usaba el frame sin corregir, así que en los regates fallidos el regateador aparecía en el lado contrario del campo. El pipeline nuevo los gira.
-2. **Z_campo iba al revés que los datos.** El éxito real **baja** hacia la portería rival y en las bandas del último tercio (32–45 %), y **sube** en campo propio y por el centro (65–76 %). La correlación de Spearman entre la fórmula original y el mapa real es −0,61. Z_campo pasa a ser una matriz empírica de 18×9 zonas (`model/zcampo_18x9.csv`).
+2. **Z_campo iba al revés que los datos.** El éxito real **baja** hacia la portería rival y en las bandas del último tercio (32–45 %), y **sube** en campo propio y por el centro (65–76 %). La correlación de Spearman entre la fórmula original y el mapa observado es −0,61. Z_campo pasa a ser una matriz empírica de 18×9 zonas (`model/zcampo_18x9.csv`).
 3. **Evaluación** sobre 7.510 regates masculinos con 360. Z_campo se construye con 67.062 regates de otros partidos. La AUC mide si el modelo ordena bien los regates (0,5 = azar); el Brier mide el error de la probabilidad (predecir siempre la media da 0,247).
 
 | Versión | AUC | Brier | xD medio (éxito real 55,6 %) |
@@ -50,7 +50,7 @@ Desde el TFM (junio 2025) el modelo se ha revisado contra **regates reales** de 
 
 \* Es espurio: el frame girado delata que el regate falló.
 
-**v2 es la versión de referencia.** Mantiene los componentes del TFM (zona, velocidad, ángulo, compañeros, presión, cobertura, marcador, minuto y fatiga), pero con los pesos ajustados sobre datos reales mediante una regresión logística. Su xD es una probabilidad calibrada: de los regates con xD = 40 %, sale bien un 40 %. La **dificultad** es 1 − xD. Lo que más pesa, por este orden: la zona del campo, la distancia al defensor más cercano y los defensores a menos de 2 m. Velocidad, marcador, minuto y fatiga apenas aportan.
+**v2 es la versión de referencia.** Mantiene los componentes del TFM (zona, velocidad, ángulo, compañeros, presión, cobertura, marcador, minuto y fatiga), pero con los pesos estimados a partir de los datos mediante una regresión logística. Su xD es una probabilidad calibrada: de los regates con xD = 40 %, sale bien un 40 %. La **dificultad** es 1 − xD. Lo que más pesa, por este orden: la zona del campo, la distancia al defensor más cercano y los defensores a menos de 2 m. Velocidad, marcador, minuto y fatiga apenas aportan.
 
 **RoE (Regates sobre lo Esperado) = regates completados − xD acumulado**, el equivalente a G − xG para el regate. `pipeline/player_tables.py` genera las tablas por competición.
 

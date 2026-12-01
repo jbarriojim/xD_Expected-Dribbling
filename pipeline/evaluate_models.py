@@ -5,12 +5,16 @@ Separación de datos (sin fugas):
   · Evaluación         <- regates masculinos CON 360 (frame alineado)
   · v2 (logística)     <- validación cruzada dejando fuera una competición cada vez
 
-  python pipeline/evaluate_models.py
+  python pipeline/evaluate_models.py                    # fútbol masculino (modelo de referencia)
+  python pipeline/evaluate_models.py --gender female    # fútbol femenino: modelo propio + el masculino
+                                                        # aplicado tal cual, para comparar
+Las salidas femeninas llevan el sufijo _female y no tocan el modelo masculino.
 Salidas: model/zcampo_18x9.csv · model/xd_v2.json · results/evaluacion_modelos.md · results/v2_coeficientes.csv ·
          figures/calibracion_modelos.png · data/processed/xd_scored.parquet
 """
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -33,12 +37,15 @@ PROC, RES, FIG, MODEL = ROOT / "data" / "processed", ROOT / "results", ROOT / "f
 INK, INK_SOFT, GRID = "#1f1f1f", "#6b6b6b", "#e3e3e3"
 SERIES = {"v1 (TFM)": "#9a9a9a", "v1.1 (corregida)": "#338ced", "v2 (calibrada)": "#ec7a1c"}
 
-def load():
+GENDER_ES = {"male": "masculinos", "female": "femeninos"}
+
+
+def load(gender: str = "male"):
     d = pd.read_parquet(PROC / "dribbles_all.parquet")
     f = pd.read_parquet(PROC / "dribble_frames_all.parquet")
     g = sb.competitions()[["competition_id", "competition_gender"]].drop_duplicates()
     d = d.merge(g, on="competition_id")
-    d = d[d.competition_gender == "male"]
+    d = d[d.competition_gender == gender]
     ev = d[d.frame_status.isin(["ok", "mirrored"])].copy()
     zdf = d[(~d.match_id.isin(ev.match_id)) & (d.season.str[:4].astype(int) >= 2015)]
     return ev, f, zdf
@@ -51,7 +58,13 @@ def metrics(y, p) -> dict:
 
 
 def main():
-    ev, frames, zdf = load()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--gender", choices=["male", "female"], default="male")
+    args = ap.parse_args()
+    gender, sfx = args.gender, ("" if args.gender == "male" else f"_{args.gender}")
+    gen_es = GENDER_ES[gender]
+
+    ev, frames, zdf = load(gender)
     print(f"Evaluación: {len(ev)} regates 360 · Z_campo con {len(zdf)} regates sin 360")
     grid = build_grid(zdf)
     zm = ZoneMatrix(grid)
@@ -86,16 +99,23 @@ def main():
 
     # Modelo final exportado (Python y R leen estos dos ficheros)
     MODEL.mkdir(exist_ok=True)
-    grid.to_csv(MODEL / "zcampo_18x9.csv", index=False)
-    v2.save_params(MODEL / "xd_v2.json", model[0], lr, speed_default, {
-        "trained_on": f"{len(ev)} regates masculinos StatsBomb 360 ({', '.join(sorted(ev.competition.unique()))})",
-        "zcampo": f"matriz 18x9 con {len(zdf)} regates masculinos 2015+ sin 360",
+    grid.to_csv(MODEL / f"zcampo_18x9{sfx}.csv", index=False)
+    v2.save_params(MODEL / f"xd_v2{sfx}.json", model[0], lr, speed_default, {
+        "trained_on": f"{len(ev)} regates {gen_es} StatsBomb 360 ({', '.join(sorted(ev.competition.unique()))})",
+        "zcampo": f"matriz 18x9 con {len(zdf)} regates {gen_es} 2015+ sin 360",
     })
-    assert np.allclose(v2.predict(ev, zm), model.predict_proba(F)[:, 1]), "v2.predict no reproduce sklearn"
+    assert np.allclose(v2.predict(ev, zm, v2.load_params(MODEL / f"xd_v2{sfx}.json")), model.predict_proba(F)[:, 1]), "v2.predict no reproduce sklearn"
+
+    # --- Femenino: el modelo masculino aplicado tal cual (¿hace falta un modelo propio?)
+    if gender != "male":
+        zm_male = ZoneMatrix.from_csv(MODEL / "zcampo_18x9.csv")
+        ev["xd_v2_male"] = v2.predict(ev, zm_male, v2.load_params(MODEL / "xd_v2.json"))
 
     # --- Métricas
     cols = {"v1 tal cual TFM (frames sin girar)": "xd_v1_tfm", "v1 (TFM) con frames girados": "xd_v1_real",
             "v1.1 (corregida)": "xd_v11", "v2 (calibrada, CV por competición)": "xd_v2"}
+    if gender != "male":
+        cols["v2 masculino aplicado tal cual"] = "xd_v2_male"
     tab = pd.DataFrame({k: metrics(y, ev[c].to_numpy()) for k, c in cols.items()}).T
     base = brier_score_loss(y, np.full(len(y), y.mean()))
     print(tab.round(3).to_string())
@@ -105,16 +125,16 @@ def main():
     # --- Salidas
     RES.mkdir(exist_ok=True)
     FIG.mkdir(exist_ok=True)
-    coefs.to_csv(RES / "v2_coeficientes.csv", index=False)
+    coefs.to_csv(RES / f"v2_coeficientes{sfx}.csv", index=False)
     keep = ["match_id", "event_id", "competition", "season", "match_date", "home_team", "away_team",
             "team", "player_id", "player", "position", "minute", "x", "y", "success",
-            "xd_v1_tfm", "xd_v1_real", "xd_v11", "xd_v2"]
-    ev[keep].to_parquet(PROC / "xd_scored.parquet", index=False)
-    calibration_plot(ev, y)
-    write_report(tab, base, coefs, len(ev), len(zdf))
+            "xd_v1_tfm", "xd_v1_real", "xd_v11", "xd_v2"] + (["xd_v2_male"] if gender != "male" else [])
+    ev[keep].to_parquet(PROC / f"xd_scored{sfx}.parquet", index=False)
+    calibration_plot(ev, y, gen_es, sfx)
+    write_report(tab, base, coefs, len(ev), len(zdf), gen_es, sfx)
 
 
-def calibration_plot(ev, y):
+def calibration_plot(ev, y, gen_es="masculinos", sfx=""):
     fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), layout="constrained")
     ax = axes[0]
     ax.plot([0, 1], [0, 1], color=GRID, lw=1.5, zorder=0)
@@ -138,12 +158,12 @@ def calibration_plot(ev, y):
         for s in ("top", "right"):
             a.spines[s].set_visible(False)
         a.tick_params(colors=INK_SOFT)
-    fig.suptitle("xD frente al resultado real · regates 360 masculinos", x=0.01, ha="left", color=INK)
-    fig.savefig(FIG / "calibracion_modelos.png", dpi=160)
+    fig.suptitle(f"xD frente al resultado real · regates 360 {gen_es}", x=0.01, ha="left", color=INK)
+    fig.savefig(FIG / f"calibracion_modelos{sfx}.png", dpi=160)
     plt.close(fig)
 
 
-def write_report(tab, base, coefs, n_eval, n_z):
+def write_report(tab, base, coefs, n_eval, n_z, gen_es="masculinos", sfx=""):
     t = tab.copy()
     for c in ["xD medio", "éxito real"]:
         t[c] = t[c].map(lambda v: f"{v:.1%}")
@@ -151,7 +171,7 @@ def write_report(tab, base, coefs, n_eval, n_z):
         t[c] = t[c].map(lambda v: f"{v:.3f}")
     md = [
         "# Evaluación de xD contra el resultado real", "",
-        f"- Evaluación: **{n_eval:,}** regates masculinos con frame 360 alineado".replace(",", "."),
+        f"- Evaluación: **{n_eval:,}** regates {gen_es} con frame 360 alineado".replace(",", "."),
         f"- Z_campo empírico construido con **{n_z:,}** regates de partidos sin 360 (sin solape)".replace(",", "."),
         "- v2: regresión logística, validación cruzada dejando fuera una competición cada vez", "",
         t.to_markdown(), "",
@@ -160,7 +180,7 @@ def write_report(tab, base, coefs, n_eval, n_z):
         coefs.round(3).to_markdown(index=False), "",
         "Coeficiente > 0 = la variable aumenta la probabilidad de éxito.",
     ]
-    (RES / "evaluacion_modelos.md").write_text("\n".join(md), encoding="utf-8")
+    (RES / f"evaluacion_modelos{sfx}.md").write_text("\n".join(md), encoding="utf-8")
 
 
 if __name__ == "__main__":

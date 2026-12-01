@@ -9,6 +9,7 @@ competición): el modelo que puntúa el Mundial 2022 no ha visto el Mundial 2022
   · RoE (Regates sobre lo Esperado) = completados − suma de xD   (análogo a G − xG)
 
   python pipeline/player_tables.py --competition "FIFA World Cup" --season 2022
+  python pipeline/player_tables.py --gender female --competition "Women's World Cup" --season 2023
 """
 from __future__ import annotations
 
@@ -67,9 +68,12 @@ def main():
     ap.add_argument("--season", default="2022")
     ap.add_argument("--min-intentos", type=int, default=10)
     ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--gender", choices=["male", "female"], default="male",
+                    help="female usa data/processed/xd_scored_female.parquet")
     args = ap.parse_args()
 
-    allev = pd.read_parquet(SCORED)
+    scored = SCORED if args.gender == "male" else SCORED.with_name("xd_scored_female.parquet")
+    allev = pd.read_parquet(scored)
     lo, hi = allev.xd_v2.quantile([0.2, 0.8])
     df = allev[(allev.competition == args.competition) & (allev.season == args.season)]
     s = player_summary(df, lo, hi)
@@ -80,7 +84,7 @@ def main():
     slug = tag.lower().replace(" ", "_")
     s.sort_values("RoE", ascending=False).to_csv(RES / f"jugadores_{slug}.csv", index=False)
 
-    base = {"player": ("Jugador", None), "team": ("Selección/equipo", None), "intentos": ("Regates", None)}
+    base = {"player": ("Jugador/a", None), "team": ("Selección/equipo", None), "intentos": ("Regates", None)}
     sections = [
         (f"## 1. Mejores regateadores: más regates completados de los esperados (RoE)\n\nMínimo {T} regates. "
          "RoE = completados − xD acumulado: cuántos regates de más (o de menos) completó respecto a lo que "
