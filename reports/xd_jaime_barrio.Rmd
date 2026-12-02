@@ -1,0 +1,10 @@
+---
+title: "Evaluación de la probabilidad inicial de completar un regate"
+abstract: "El regate es una acción fundamental en el fútbol desde sus orígenes. A pesar de su importancia táctica, ha recibido menos atención analítica que otras métricas como los tiros o las posesiones."
+output:
+  pdf_document: default
+params:
+  args: myarg
+---
+
+Versión 0 del reporte.
